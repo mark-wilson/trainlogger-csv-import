@@ -356,7 +356,7 @@ Use this software at your own risk.
 
 Although the importer contains checks intended to reduce the risk of incorrect or duplicate submissions, browser automation can fail in unexpected ways. You are responsible for checking your input data and the resulting sightings in your Trainlogger account.
 
-### Support
+## Support
 
 This project is provided as-is. I developed it for my own use and have made it available in case it is useful to others, but I am unable to provide support for installation, configuration or troubleshooting.
 
@@ -364,13 +364,11 @@ Bug reports and contributions are welcome via GitHub, but I cannot guarantee tha
 
 ## Development
 
-This project was developed by Mark Wilson with assistance from ChatGPT. ChatGPT was used to help design, write, debug and refine the Python code and documentation.
+This project was developed by [Mark Wilson](https://www.markwilson.co.uk/) with assistance from ChatGPT. ChatGPT was used to help design, write, debug and refine the Python code and documentation.
 
-The importer has been tested against my own Trainlogger account and a large historical sightings dataset, but it should still be considered a community-developed utility rather than an officially supported integration.
+The importer has been used to migrate a real-world historical dataset of 8,777 batches into Trainlogger, including continuous import runs lasting several hours.
 
-## Author
-
-Created by [Mark Wilson](https://www.markwilson.co.uk/).
+During larger import runs, it typically processed around 500–550 batches per hour (approximately 6–7 seconds per batch). Actual performance will depend on network conditions and Trainlogger response times.
 
 ## Licence
 

@@ -127,10 +127,6 @@ def location_search_phrases(location):
     """
     Build progressively more specific search phrases.
 
-    The first search phrase is deliberately simplified so
-    Trainlogger's autocomplete can be triggered by locations
-    whose first word contains punctuation.
-
     Examples:
 
       Locomotion, Shildon
@@ -153,47 +149,33 @@ def location_search_phrases(location):
       Northampton & Lamport Railway - Pitsford & Brampton
           -> Pitsford
           -> Pitsford & Brampton
-
-      Swanage Railway - Swanage
-          -> Swanage
     """
 
     text = normalise_text(location)
 
-    # For heritage railway / site combinations, the useful
-    # search term is normally the location after " - ".
     if " - " in text:
         text = text.split(" - ", 1)[1].strip()
 
     words = text.split()
-
     phrases = []
 
     if words:
         first_word = words[0]
 
-        # Strip punctuation from the first search token.
-        # This turns "Locomotion," into "Locomotion".
         initial = first_word.strip(
             " ,.;:!?()[]{}"
         )
 
-        # If the first word is hyphenated, use the portion
-        # before the first hyphen as the broad initial search.
-        # This turns "Hampton-in-Arden" into "Hampton".
         if "-" in initial:
             initial = initial.split("-", 1)[0].strip()
 
         if initial:
             phrases.append(initial)
 
-    # Add progressively more complete versions of the
-    # original location text.
     for length in range(1, len(words) + 1):
 
         phrase_words = words[:length]
 
-        # Avoid a search ending in a standalone ampersand.
         if phrase_words[-1] == "&":
             continue
 
@@ -250,34 +232,6 @@ def count_sightings(numbers):
         for number in numbers.split(",")
         if number.strip()
     ])
-
-
-def suggestion_location_name(suggestion):
-    """
-    Extract just the visible Trainlogger location name
-    from an autocomplete suggestion.
-    """
-
-    value = suggestion.evaluate(
-        """
-        el => {
-            for (const node of el.childNodes) {
-                if (
-                    node.nodeType === Node.TEXT_NODE &&
-                    node.textContent.trim()
-                ) {
-                    return node.textContent.trim();
-                }
-            }
-
-            return "";
-        }
-        """
-    )
-
-    return normalise_text(
-        value
-    )
 
 
 # ------------------------------------------------------------
@@ -637,19 +591,120 @@ def record_error(
 # Trainlogger location selection
 # ------------------------------------------------------------
 
+def autocomplete_snapshot(
+    page
+):
+    """
+    Take one instantaneous browser-side snapshot of the
+    currently visible Trainlogger autocomplete suggestions.
+
+    This avoids iterating Playwright locators while the site
+    is replacing the autocomplete DOM.
+    """
+
+    return page.evaluate(
+        """
+        () => {
+            const normalise = value =>
+                (value || "")
+                    .replace(/\\s+/g, " ")
+                    .trim();
+
+            return Array.from(
+                document.querySelectorAll(
+                    ".autocomplete-suggestion"
+                )
+            )
+            .filter(el => {
+                const style = window.getComputedStyle(el);
+                const rect = el.getBoundingClientRect();
+
+                return (
+                    style.display !== "none" &&
+                    style.visibility !== "hidden" &&
+                    rect.width > 0 &&
+                    rect.height > 0
+                );
+            })
+            .map((el, index) => {
+                let name = "";
+
+                for (const node of el.childNodes) {
+                    if (
+                        node.nodeType === Node.TEXT_NODE &&
+                        normalise(node.textContent)
+                    ) {
+                        name = normalise(node.textContent);
+                        break;
+                    }
+                }
+
+                return {
+                    index,
+                    name
+                };
+            });
+        }
+        """
+    )
+
+
+def click_autocomplete_index(
+    page,
+    index
+):
+    """
+    Click the requested visible autocomplete suggestion using
+    a fresh browser-side lookup.
+    """
+
+    clicked = page.evaluate(
+        """
+        index => {
+            const visible = Array.from(
+                document.querySelectorAll(
+                    ".autocomplete-suggestion"
+                )
+            )
+            .filter(el => {
+                const style = window.getComputedStyle(el);
+                const rect = el.getBoundingClientRect();
+
+                return (
+                    style.display !== "none" &&
+                    style.visibility !== "hidden" &&
+                    rect.width > 0 &&
+                    rect.height > 0
+                );
+            });
+
+            const el = visible[index];
+
+            if (!el) {
+                return false;
+            }
+
+            el.click();
+            return true;
+        }
+        """,
+        index
+    )
+
+    return bool(clicked)
+
+
 def find_exact_location_match(
     page,
     wanted,
     timeout_ms
 ):
     """
-    Poll the live autocomplete list until the exact location
+    Poll browser-side DOM snapshots until the exact location
     appears or the timeout expires.
-    """
 
-    suggestions = page.locator(
-        ".autocomplete-suggestion:visible"
-    )
+    Returns the visible suggestion index, or None.
+    """
 
     deadline = time.monotonic() + (
         timeout_ms / 1000
@@ -657,47 +712,31 @@ def find_exact_location_match(
 
     while time.monotonic() < deadline:
 
-        count = suggestions.count()
+        snapshot = autocomplete_snapshot(
+            page
+        )
 
-        matches = []
-
-        for index in range(
-            count
-        ):
-
-            suggestion = suggestions.nth(
-                index
-            )
-
-            try:
-                candidate = (
-                    suggestion_location_name(
-                        suggestion
-                    )
-                )
-
-            except Exception:
-                continue
-
-            if not candidate:
-                continue
-
+        matches = [
+            item
+            for item in snapshot
             if (
-                candidate.casefold()
+                normalise_text(
+                    item.get("name")
+                ).casefold()
                 == wanted.casefold()
-            ):
-                matches.append(
-                    suggestion
-                )
+            )
+        ]
 
         if len(matches) > 1:
+
             raise LocationSelectionError(
                 "Multiple exact Trainlogger "
                 f"matches for '{wanted}'."
             )
 
         if len(matches) == 1:
-            return matches[0]
+
+            return matches[0]["index"]
 
         page.wait_for_timeout(
             LOCATION_POLL_INTERVAL_MS
@@ -716,7 +755,7 @@ def select_location(
     Intermediate phrases get a short timeout.
     The final phrase gets a longer timeout.
 
-    Only an exact location match is ever selected.
+    Only an exact location match is selected.
     """
 
     wanted = normalise_text(
@@ -760,13 +799,13 @@ def select_location(
             delay=100
         )
 
-        match = find_exact_location_match(
+        match_index = find_exact_location_match(
             page,
             wanted,
             timeout_ms
         )
 
-        if match is None:
+        if match_index is None:
 
             print(
                 f"No exact match after "
@@ -775,16 +814,50 @@ def select_location(
 
             continue
 
-        candidate = suggestion_location_name(
-            match
-        )
-
         print(
             f"Exact match found: "
-            f"{candidate}"
+            f"{wanted}"
         )
 
-        match.click()
+        clicked = click_autocomplete_index(
+            page,
+            match_index
+        )
+
+        if not clicked:
+
+            print(
+                "Autocomplete changed before it could "
+                "be selected; retrying this search."
+            )
+
+            place.fill("")
+
+            place.press_sequentially(
+                search,
+                delay=100
+            )
+
+            match_index = find_exact_location_match(
+                page,
+                wanted,
+                timeout_ms
+            )
+
+            if match_index is None:
+
+                print(
+                    "Exact match disappeared during retry."
+                )
+
+                continue
+
+            if not click_autocomplete_index(
+                page,
+                match_index
+            ):
+
+                continue
 
         page.wait_for_timeout(
             300
@@ -803,6 +876,7 @@ def select_location(
             selected.casefold()
             != wanted.casefold()
         ):
+
             raise LocationSelectionError(
                 "Autocomplete selected "
                 f"'{selected}' instead of "
@@ -831,14 +905,12 @@ def populate_form(
         item["location"],
     )
 
-    # Date
     page.locator(
         "#date"
     ).fill(
         item["date"]
     )
 
-    # Time
     if item["time"]:
 
         page.locator(
@@ -855,7 +927,6 @@ def populate_form(
             ""
         )
 
-    # Sightings
     obs_tag = page.locator(
         "#obs_tag"
     )
@@ -867,7 +938,6 @@ def populate_form(
         delay=20,
     )
 
-    # Commit Trainlogger's tagging widget.
     obs_tag.press(
         "Tab"
     )
@@ -1163,10 +1233,6 @@ with sync_playwright() as p:
                 "networkidle"
             )
 
-            # ------------------------------------------------
-            # Populate form
-            # ------------------------------------------------------------
-
             try:
 
                 populate_form(
@@ -1216,10 +1282,6 @@ with sync_playwright() as p:
 
                 continue
 
-            # ------------------------------------------------
-            # Dry-run mode
-            # ------------------------------------------------------------
-
             if args.dry_run:
 
                 dry_run_completed += 1
@@ -1246,10 +1308,6 @@ with sync_playwright() as p:
                 )
 
                 continue
-
-            # ------------------------------------------------
-            # Save
-            # ------------------------------------------------------------
 
             save_button = page.locator(
                 'input[type="submit"]'
@@ -1279,10 +1337,6 @@ with sync_playwright() as p:
             print(
                 "Save clicked."
             )
-
-            # ------------------------------------------------
-            # Verify submission
-            # ------------------------------------------------------------
 
             expected = item[
                 "sightings"
@@ -1320,10 +1374,6 @@ with sync_playwright() as p:
                     f"be verified for batch "
                     f"{item['batch']}."
                 ) from error
-
-            # ------------------------------------------------
-            # Success
-            # ------------------------------------------------------------
 
             record_success(
                 item

@@ -127,7 +127,15 @@ def location_search_phrases(location):
     """
     Build progressively more specific search phrases.
 
+    The first search phrase is deliberately simplified so
+    Trainlogger's autocomplete can be triggered by locations
+    whose first word contains punctuation.
+
     Examples:
+
+      Locomotion, Shildon
+          -> Locomotion
+          -> Locomotion, Shildon
 
       Hampton-in-Arden
           -> Hampton
@@ -152,6 +160,8 @@ def location_search_phrases(location):
 
     text = normalise_text(location)
 
+    # For heritage railway / site combinations, the useful
+    # search term is normally the location after " - ".
     if " - " in text:
         text = text.split(" - ", 1)[1].strip()
 
@@ -159,26 +169,37 @@ def location_search_phrases(location):
 
     phrases = []
 
-    # If the first word is hyphenated, try the part
-    # before the first hyphen as an initial search.
     if words:
         first_word = words[0]
 
-        if "-" in first_word:
-            first_part = first_word.split("-", 1)[0].strip()
+        # Strip punctuation from the first search token.
+        # This turns "Locomotion," into "Locomotion".
+        initial = first_word.strip(
+            " ,.;:!?()[]{}"
+        )
 
-            if first_part:
-                phrases.append(first_part)
+        # If the first word is hyphenated, use the portion
+        # before the first hyphen as the broad initial search.
+        # This turns "Hampton-in-Arden" into "Hampton".
+        if "-" in initial:
+            initial = initial.split("-", 1)[0].strip()
 
+        if initial:
+            phrases.append(initial)
+
+    # Add progressively more complete versions of the
+    # original location text.
     for length in range(1, len(words) + 1):
 
         phrase_words = words[:length]
 
-        # Don't search using a phrase ending in a standalone ampersand.
+        # Avoid a search ending in a standalone ampersand.
         if phrase_words[-1] == "&":
             continue
 
-        phrase = " ".join(phrase_words).strip()
+        phrase = " ".join(
+            phrase_words
+        ).strip()
 
         if phrase and phrase not in phrases:
             phrases.append(phrase)
@@ -191,7 +212,10 @@ def location_search_phrases(location):
 
 def valid_date(value):
     try:
-        datetime.strptime(value, "%Y-%m-%d")
+        datetime.strptime(
+            value,
+            "%Y-%m-%d"
+        )
         return True
 
     except ValueError:
@@ -202,10 +226,16 @@ def valid_time(value):
     if not value:
         return True
 
-    for fmt in ("%H:%M", "%H:%M:%S"):
+    for fmt in (
+        "%H:%M",
+        "%H:%M:%S",
+    ):
 
         try:
-            datetime.strptime(value, fmt)
+            datetime.strptime(
+                value,
+                fmt
+            )
             return True
 
         except ValueError:
@@ -245,7 +275,9 @@ def suggestion_location_name(suggestion):
         """
     )
 
-    return normalise_text(value)
+    return normalise_text(
+        value
+    )
 
 
 # ------------------------------------------------------------
@@ -254,7 +286,10 @@ def suggestion_location_name(suggestion):
 
 def load_input(path):
     if not path.is_absolute():
-        path = (Path.cwd() / path).resolve()
+        path = (
+            Path.cwd()
+            / path
+        ).resolve()
 
     if not path.exists():
         raise SystemExit(
@@ -279,16 +314,22 @@ def load_input(path):
         newline=""
     ) as f:
 
-        reader = csv.DictReader(f)
+        reader = csv.DictReader(
+            f
+        )
 
-        fields = set(reader.fieldnames or [])
+        fields = set(
+            reader.fieldnames or []
+        )
 
         missing = required - fields
 
         if missing:
             raise SystemExit(
                 "Input CSV is missing required column(s): "
-                + ", ".join(sorted(missing))
+                + ", ".join(
+                    sorted(missing)
+                )
             )
 
         for line_number, row in enumerate(
@@ -317,7 +358,9 @@ def load_input(path):
             )
 
             try:
-                batch = int(batch_text)
+                batch = int(
+                    batch_text
+                )
 
             except ValueError:
                 validation_errors.append(
@@ -338,15 +381,21 @@ def load_input(path):
                     f"duplicate batch {batch}"
                 )
 
-            seen_batches.add(batch)
+            seen_batches.add(
+                batch
+            )
 
-            if not valid_date(date):
+            if not valid_date(
+                date
+            ):
                 validation_errors.append(
                     f"Line {line_number}: "
                     f"invalid date '{date}'"
                 )
 
-            if not valid_time(sighting_time):
+            if not valid_time(
+                sighting_time
+            ):
                 validation_errors.append(
                     f"Line {line_number}: "
                     f"invalid time '{sighting_time}'"
@@ -370,17 +419,25 @@ def load_input(path):
                 "time": sighting_time,
                 "location": location,
                 "numbers": numbers,
-                "sightings": count_sightings(numbers),
+                "sightings": count_sightings(
+                    numbers
+                ),
             })
 
     if validation_errors:
 
         print()
-        print("INPUT VALIDATION FAILED")
-        print("=======================")
+        print(
+            "INPUT VALIDATION FAILED"
+        )
+        print(
+            "======================="
+        )
 
         for error in validation_errors:
-            print(error)
+            print(
+                error
+            )
 
         raise SystemExit(
             "\nNo data has been submitted."
@@ -405,7 +462,9 @@ def load_completed_batches():
         newline=""
     ) as f:
 
-        reader = csv.DictReader(f)
+        reader = csv.DictReader(
+            f
+        )
 
         if (
             not reader.fieldnames
@@ -437,8 +496,13 @@ def progress_header():
             newline=""
         ) as f:
 
-            reader = csv.reader(f)
-            return next(reader)
+            reader = csv.reader(
+                f
+            )
+
+            return next(
+                reader
+            )
 
     return [
         "batch",
@@ -480,7 +544,10 @@ def record_success(item):
             writer.writeheader()
 
         writer.writerow({
-            field: values.get(field, "")
+            field: values.get(
+                field,
+                ""
+            )
             for field in header
         })
 
@@ -498,8 +565,13 @@ def error_header():
             newline=""
         ) as f:
 
-            reader = csv.reader(f)
-            return next(reader)
+            reader = csv.reader(
+                f
+            )
+
+            return next(
+                reader
+            )
 
     return [
         "batch",
@@ -532,7 +604,9 @@ def record_error(
         "sightings": item["sightings"],
         "source_rows": "",
         "stage": stage,
-        "error": str(error),
+        "error": str(
+            error
+        ),
         "attempted_at": datetime.now().isoformat(),
     }
 
@@ -551,7 +625,10 @@ def record_error(
             writer.writeheader()
 
         writer.writerow({
-            field: values.get(field, "")
+            field: values.get(
+                field,
+                ""
+            )
             for field in header
         })
 
@@ -584,15 +661,19 @@ def find_exact_location_match(
 
         matches = []
 
-        for index in range(count):
+        for index in range(
+            count
+        ):
 
             suggestion = suggestions.nth(
                 index
             )
 
             try:
-                candidate = suggestion_location_name(
-                    suggestion
+                candidate = (
+                    suggestion_location_name(
+                        suggestion
+                    )
                 )
 
             except Exception:
@@ -634,6 +715,8 @@ def select_location(
 
     Intermediate phrases get a short timeout.
     The final phrase gets a longer timeout.
+
+    Only an exact location match is ever selected.
     """
 
     wanted = normalise_text(
@@ -653,7 +736,8 @@ def select_location(
     ):
 
         is_final = (
-            index == len(phrases) - 1
+            index
+            == len(phrases) - 1
         )
 
         timeout_ms = (
@@ -767,7 +851,9 @@ def populate_form(
 
         page.locator(
             "#time"
-        ).fill("")
+        ).fill(
+            ""
+        )
 
     # Sightings
     obs_tag = page.locator(
@@ -856,8 +942,12 @@ if args.batch is not None:
         if args.check:
 
             print()
-            print("TRAINLOGGER IMPORT")
-            print("==================")
+            print(
+                "TRAINLOGGER IMPORT"
+            )
+            print(
+                "=================="
+            )
             print()
             print(
                 f"Batch {args.batch}: "
@@ -869,7 +959,9 @@ if args.batch is not None:
                 "Chrome was not launched."
             )
 
-            raise SystemExit(0)
+            raise SystemExit(
+                0
+            )
 
         raise SystemExit(
             f"Batch {args.batch} "
@@ -897,8 +989,12 @@ if args.limit is not None:
 # ------------------------------------------------------------
 
 print()
-print("TRAINLOGGER IMPORT")
-print("==================")
+print(
+    "TRAINLOGGER IMPORT"
+)
+print(
+    "=================="
+)
 print()
 
 print(
@@ -933,10 +1029,16 @@ if args.check:
     if selected:
 
         if args.batch is not None:
-            print("Selected batch:")
+
+            print(
+                "Selected batch:"
+            )
 
         else:
-            print("Pending batches:")
+
+            print(
+                "Pending batches:"
+            )
 
         for item in selected[:10]:
 
@@ -969,7 +1071,9 @@ if args.check:
         "Chrome was not launched."
     )
 
-    raise SystemExit(0)
+    raise SystemExit(
+        0
+    )
 
 
 if not selected:
@@ -979,7 +1083,9 @@ if not selected:
         "to process."
     )
 
-    raise SystemExit(0)
+    raise SystemExit(
+        0
+    )
 
 
 # ------------------------------------------------------------
@@ -1275,9 +1381,15 @@ with sync_playwright() as p:
     finally:
 
         print()
-        print("==================")
-        print("RUN COMPLETE")
-        print("==================")
+        print(
+            "=================="
+        )
+        print(
+            "RUN COMPLETE"
+        )
+        print(
+            "=================="
+        )
         print()
 
         if args.dry_run:
